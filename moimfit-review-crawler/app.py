@@ -393,13 +393,14 @@ if "result_df" in st.session_state:
         )
         trend_chart = (
             alt.Chart(daily_df)
-            .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            # .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .mark_bar()
             .encode(
                 # x=alt.X("날짜:T", title="작성일", axis=alt.Axis(format="%m-%d")),
                 x=alt.X("날짜:O", title="작성일", axis=alt.Axis(labelAngle=-45)),
                 y=alt.Y("리뷰수:Q", title="리뷰 건수"),
                 color=alt.Color("긍정부정:N", scale=sentiment_colors, title="감성"),
-                tooltip=["날짜:T", "긍정부정:N", "리뷰수:Q"],
+                tooltip=["날짜:O", "긍정부정:N", "리뷰수:Q"],
             )
             .properties(height=260)
             .interactive()
