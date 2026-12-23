@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import altair as alt
 import pandas as pd
 import streamlit as st
-from google_play_scraper import Sort, reviews, search
+from google_play_scraper import Sort, app as gp_app, reviews, search
 
 import re
 from collections import Counter
@@ -119,6 +119,17 @@ def search_android_store(query: str):
         ][:5]
     except Exception:
         return []
+@st.cache_data(ttl=3600)
+def get_android_app_meta(app_id: str):
+    try:
+        info = gp_app(app_id, lang="ko", country="kr")
+        return {
+            "released": info.get("released", ""),      # 예: "2026년 10월 15일" 또는 "Oct 15, 2026"
+            "reviews_count": info.get("reviews", 0),   # 실제 작성된 텍스트 리뷰 수
+            "score": round(info.get("score") or 0, 1),
+        }
+    except Exception:
+        return None
 
 
 @st.cache_data(ttl=3600)
@@ -130,11 +141,46 @@ def search_ios_store(query: str):
         with urllib.request.urlopen(req, timeout=10) as res:
             data = json.load(res).get("results", [])
         return [
-            {"title": r["trackName"], "id": str(r["trackId"]), "dev": r.get("sellerName", "")}
+            {
+                "title": r["trackName"],
+                "id": str(r["trackId"]),
+                "dev": r.get("sellerName", ""),
+                "release_date": r.get("releaseDate", "")[:10],
+                "rating_count": r.get("userRatingCount", 0),
+                "score": round(r.get("averageUserRating", 0), 1),
+            }
             for r in data
         ]
+
+        # return [
+        #     {"title": r["trackName"], "id": str(r["trackId"]), "dev": r.get("sellerName", "")}
+        #     for r in data
+        # ]
     except Exception:
         return []
+    
+@st.cache_data(ttl=3600)
+def get_ios_app_meta(app_id: str):
+    clean_id = "".join(filter(str.isdigit, str(app_id)))
+    if not clean_id:
+        return None
+    url = f"https://{ITUNES_HOST}/lookup?id={clean_id}&country=kr"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as res:
+            results = json.load(res).get("results", [])
+        if not results:
+            return None
+        r = results[0]
+        return {
+            "title": r.get("trackName", ""),
+            "release_date": r.get("releaseDate", "")[:10],
+            "rating_count": r.get("userRatingCount", 0),
+            "score": round(r.get("averageUserRating", 0), 1),
+        }
+    except Exception:
+        return None
+
 
 
 # --- 2. 크롤링 및 분석 함수 ---
@@ -261,9 +307,66 @@ with st.sidebar:
     android_candidates = st.session_state.get("android_candidates", [])
     ios_candidates = st.session_state.get("ios_candidates", [])
 
+    # selected_gid = ""
+    # selected_aid = ""
+
+    # if android_candidates:
+    #     android_options = {f"{c['title']} ({c['dev']})": c["id"] for c in android_candidates}
+    #     android_choice = st.selectbox("Android 앱 선택 (Google Play)", ["수집 안 함"] + list(android_options.keys()))
+    #     if android_choice != "수집 안 함":
+    #         selected_gid = android_options[android_choice]
+    #         meta = get_android_app_meta(selected_gid)
+    #         if meta:
+    #             rel_str = meta["released"]
+    #             rev_cnt = meta["reviews_count"]
+    #             st.caption(f"출시일: {rel_str or '정보 없음'} | 평점: {meta['score']}점 (리뷰 {rev_cnt:,}건)")
+
+    #             # 출시일 파싱 (한글 '년/월/일' 포맷 대응)
+    #             clean_rel = rel_str.replace("년 ", "-").replace("월 ", "-").replace("일", "")
+    #             rel_dt = pd.to_datetime(clean_rel, errors="coerce")
+
+    #             is_new = pd.notna(rel_dt) and (pd.Timestamp.today() - rel_dt).days <= 180
+    #             if is_new or rev_cnt < 50:
+    #                 st.info(
+    #                     "Android 신규 등록 또는 초기 단계 앱입니다. "
+    #                     "수집 가능한 텍스트 리뷰가 매우 적을 수 있습니다."
+    #                 )
+    # else:
+    #     android_label = (
+    #         "Android 검색 결과 없음 (패키지명 직접 입력)"
+    #         if searched
+    #         else "Android 패키지명 (Google Play ID)"
+    #     )
+    #     selected_gid = st.text_input(android_label, placeholder="예: com.nhn.android.nmap")
+
+    # if ios_candidates:
+    #     ios_options = {f"{c['title']} ({c['dev']})": c["id"] for c in ios_candidates}
+    #     ios_choice = st.selectbox("iOS 앱 선택 (App Store)", ["수집 안 함"] + list(ios_options.keys()))
+    #     if ios_choice != "수집 안 함":
+    #         selected_aid = ios_options[ios_choice]
+    #        # 선택된 앱의 메타 정보 조회 및 신규 앱 판별
+    #         meta = next((c for c in ios_candidates if c["id"] == selected_aid), None)
+    #         if meta and meta.get("release_date"):
+    #             rel_dt = date.fromisoformat(meta["release_date"])
+    #             days_since_release = (date.today() - rel_dt).days
+    #             st.caption(f"출시일: {meta['release_date']} | 평점: {meta['score']}점 ({meta['rating_count']:,}건)")
+    #             if days_since_release <= 180 or meta["rating_count"] < 50:
+    #                 st.info(
+    #                     f"신규 등록 또는 초기 단계 앱입니다(출시 {days_since_release}일 경과). "
+    #                     "수집 가능한 리뷰가 매우 적을 수 있습니다."
+    #                 )
+    # else:
+    #     ios_label = (
+    #         "iOS 검색 결과 없음 (앱 ID 직접 입력)"
+    #         if searched
+    #         else "iOS 앱 ID (App Store 숫자 ID)"
+    #     )
+    #     selected_aid = st.text_input(ios_label, placeholder="예: 6795790129")
+
     selected_gid = ""
     selected_aid = ""
 
+    # [A] Android 입력 (드롭다운 또는 수동 입력)
     if android_candidates:
         android_options = {f"{c['title']} ({c['dev']})": c["id"] for c in android_candidates}
         android_choice = st.selectbox("Android 앱 선택 (Google Play)", ["수집 안 함"] + list(android_options.keys()))
@@ -275,8 +378,26 @@ with st.sidebar:
             if searched
             else "Android 패키지명 (Google Play ID)"
         )
-        selected_gid = st.text_input(android_label, placeholder="com.nhn.android.nmap")
+        selected_gid = st.text_input(android_label, placeholder="예: com.nhn.android.nmap").strip()
 
+    # Android 신규 앱 알림 (드롭다운 + 수동 입력 공통 적용)
+    if selected_gid:
+        meta = get_android_app_meta(selected_gid)
+        if meta:
+            rel_str = meta["released"]
+            rev_cnt = meta["reviews_count"]
+            st.caption(f"출시일: {rel_str or '정보 없음'} | 평점: {meta['score']}점 (리뷰 {rev_cnt:,}건)")
+
+            clean_rel = rel_str.replace("년 ", "-").replace("월 ", "-").replace("일", "")
+            rel_dt = pd.to_datetime(clean_rel, errors="coerce")
+            is_new = pd.notna(rel_dt) and (pd.Timestamp.today() - rel_dt).days <= 180
+
+            if is_new or rev_cnt < 50:
+                st.info("Android 신규 등록 또는 초기 단계 앱입니다. 수집 가능한 텍스트 리뷰가 매우 적을 수 있습니다.")
+        else:
+            st.warning("입력한 패키지명에 해당하는 Android 앱 정보를 찾을 수 없습니다.")
+
+    # [B] iOS 입력 (드롭다운 또는 수동 입력)
     if ios_candidates:
         ios_options = {f"{c['title']} ({c['dev']})": c["id"] for c in ios_candidates}
         ios_choice = st.selectbox("iOS 앱 선택 (App Store)", ["수집 안 함"] + list(ios_options.keys()))
@@ -288,10 +409,57 @@ with st.sidebar:
             if searched
             else "iOS 앱 ID (App Store 숫자 ID)"
         )
-        selected_aid = st.text_input(ios_label, placeholder="6795790129")
+        selected_aid = st.text_input(ios_label, placeholder="예: 6795790129").strip()
+
+    # iOS 신규 앱 알림 (드롭다운 + 수동 입력 공통 적용)
+    if selected_aid:
+        # 이미 검색 결과에 정보가 있으면 재사용, 수동 입력이면 Lookup API 호출
+        meta = next((c for c in ios_candidates if c["id"] == selected_aid), None) or get_ios_app_meta(selected_aid)
+        if meta and meta.get("release_date"):
+            rel_dt = date.fromisoformat(meta["release_date"])
+            days_since_release = (date.today() - rel_dt).days
+            st.caption(f"출시일: {meta['release_date']} | 평점: {meta['score']}점 ({meta['rating_count']:,}건)")
+
+            if days_since_release <= 180 or meta["rating_count"] < 50:
+                st.info(
+                    f"iOS 신규 등록 또는 초기 단계 앱입니다(출시 {days_since_release}일 경과). "
+                    "수집 가능한 리뷰가 매우 적을 수 있습니다."
+                )
+        elif not ios_candidates:
+            st.warning("입력한 앱 ID에 해당하는 iOS 앱 정보를 찾을 수 없습니다.")
 
     st.divider()
     st.header("2️⃣ 수집 조건 설정")
+
+    # 1) 기간 퀵 프리셋 버튼 (닐슨 #7: 사용 효율성)
+    if "preset_days" not in st.session_state:
+        st.session_state["preset_days"] = 90
+
+    p1, p2, p3 = st.columns(3)
+    if p1.button("3개월(권장)", use_container_width=True):
+        st.session_state["preset_days"] = 90
+    if p2.button("6개월", use_container_width=True):
+        st.session_state["preset_days"] = 180
+    if p3.button("1년", use_container_width=True):
+        st.session_state["preset_days"] = 365
+
+    start_date = st.date_input(
+        "수집 시작일",
+        value=date.today() - timedelta(days=st.session_state["preset_days"]),
+    )
+
+    # 2) 90일(3개월) 미만 수집 시 경고 및 이중 확인 (닐슨 #5: 오류 예방)
+    selected_days = (date.today() - start_date).days
+    is_short_period = selected_days < 90
+    confirm_short = True
+
+    if is_short_period:
+        st.warning(
+            f"설정한 수집 기간이 {selected_days}일(3개월 미만)로 짧아 "
+            "충분한 리뷰 표본이 모이지 않을 수 있습니다."
+        )
+        confirm_short = st.checkbox("데이터 부족 가능성을 인지했으며 그래도 진행합니다", value=False)
+
     start_date = st.date_input("수집 시작일", value=date.today() - timedelta(days=90))
     use_cross_sort = st.checkbox(
         "정렬 교차 수집 사용 (최신순 + 정확도순)",
@@ -304,9 +472,9 @@ with st.sidebar:
     with st.expander("카테고리 키워드 규칙 (수정 가능)"):
         default_cats = json.dumps(
             {
-                "오류_성능": "오류|에러|버그|튕김|멈춤|먹통|렉|느려|발열|강제종료",
+                "오류_성능": "오류|에러|버그|튕김|멈춤|먹통|렉|느려|발열|강제|종료",
                 "UI_사용성": "UI|UX|화면|버튼|글씨|아이콘|터치|복잡|불편|직관|가독",
-                "업데이트_개편": "업데이트|업뎃|개편|롤백|원복|원래대로|이전 ?버전|바뀌",
+                "업데이트_개편": "업데이트|업뎃|개편|롤백|원복|원래대로|이전|버전|바뀌",
                 "광고_알림": "광고|팝업|알림|알람",
                 "결제_환불": "결제|환불|구독|과금|돈|요금",
             },
@@ -315,7 +483,7 @@ with st.sidebar:
         )
         cat_json_str = st.text_area("JSON 형식 정규식", value=default_cats, height=200)
 
-    run_btn = st.button("🚀 리뷰 크롤링 시작", type="primary", use_container_width=True)
+    run_btn = st.button("🚀 리뷰 크롤링 시작", type="primary", use_container_width=True, disabled=not confirm_short)
 
 # --- 4. 실행 및 결과 출력 ---
 if run_btn:

@@ -94,3 +94,44 @@ All notable changes to the Android, iOS Store Review Crawler (`app.py`) are docu
 ## - Initial Release
 - Android 및 iOS 스토어 앱 검색 및 최신순 리뷰 수집 기능 구현
 - 정규식 기반 이슈 카테고리 태깅, 긍부정 판별, 별점 불일치 의심 탐지 및 CSV, JSON 다운로드 기능 제공
+
+---
+
+# Changelog
+
+All notable changes to the Android, iOS Store Review Crawler (`app.py`) are documented in this file.
+
+## - 2026-12-23(hotfix)
+
+### Added
+- **양대 OS 스토어 정렬 교차 수집 (최신순 + 정확도순)**: 국내(`kr`) 단일 스토어를 기준으로 최신순과 인기/유용한 순을 함께 수집한 뒤 중복을 제거하는 옵션(`use_cross_sort`)을 추가했습니다.
+  - Android (Google Play): `Sort.NEWEST` + `Sort.MOST_RELEVANT`
+  - iOS (App Store): `mostrecent` + `mosthelpful`
+- **iOS 리뷰 제목 수집 및 본문 결합**: 기존에 누락되던 App Store 리뷰 제목(`title`)을 추출하여 `[제목] 본문` 형식으로 결합해 감성 및 카테고리 분류 정확도를 높였습니다.
+- **최신순 조기 종료(Early Stopping) 로직**: 최신순 정렬 수집 중 설정한 시작일(`start_date`) 이전 리뷰가 등장하면 즉시 반복문을 중단하여 불필요한 API 요청을 방지합니다.
+- **인터랙티브 시각 분석 대시보드 4종 (`Altair`)**:
+  - 일자별 리뷰 발생 추이 및 감성 분포 누적 막대 차트
+  - OS 스토어별 별점 분포 비교 차트 (Android vs iOS)
+  - 이슈 카테고리별 언급 건수 가로 막대 차트 (다중 카테고리 분해 합산)
+  - 부정 및 별점 불일치 의심 리뷰 핵심 키워드 Top 10 추출 차트 (내장 `re` 및 `Counter` 기반 불용어 정제 적용)
+- **사용성 휴리스틱 기반 사전 안내 및 오류 예방 UX**:
+  - **OS별 신규 등록 앱 사전 알림**: 드롭다운 선택 및 패키지명/앱 ID 수동 입력 모두에 대해 각 스토어 메타 조회(`get_android_app_meta`, `get_ios_app_meta`)를 연동했습니다. 출시 180일 이내이거나 리뷰/평가 수가 50건 미만인 경우 출시일, 현재 평점과 함께 표본 부족 안내 배너를 사전에 노출합니다.
+  - **수동 입력 ID 유효성 즉시 검증**: 존재하지 않는 패키지명이나 앱 ID 입력 시 크롤링 실행 전 즉시 경고 메시지를 표시합니다.
+  - **수집 기간 90일 미만 경고 및 이중 확인**: 수집 기간이 3개월(90일) 미만일 경우 통계적 유의성 부족 경고와 함께 동의 체크박스를 활성화해야 실행 버튼이 잠금 해제되도록 설계했습니다.
+  - **수집 기간 퀵 프리셋 버튼**: `3개월(권장)`, `6개월`, `1년` 원클릭 기간 설정 버튼을 추가했습니다.
+- **배포 패키지 명세 (`requirements.txt`)**: Streamlit Cloud 배포를 위한 필수 외부 의존성 패키지 목록(`streamlit`, `pandas`, `altair`, `google-play-scraper`)을 정의했습니다.
+
+### Changed
+- **구글 머티리얼 디자인 3(M3) 스타일 UI 적용**:
+  - 상단 헤더를 머티리얼 카드 컨테이너(`border-radius: 16px`)와 상태 배지 칩(Chip)으로 재구성하고, 구글 블루(`#1A73E8`) 포인트 컬러 및 알약형 버튼을 적용했습니다.
+  - 하단 결과 테이블(`st.dataframe`)에 `column_config`를 적용해 별점 시각화(`★`)와 컬럼 너비를 최적화했습니다.
+- **서비스 네이밍 및 OS 체계 통일**: 앱 타이틀(`안드로이드, iOS 스토어 리뷰 크롤러`)과 사이드바 안내 문구, 데이터 내 스토어 표기를 `Android`와 `iOS` 기준으로 일원화했습니다.
+- **차단 방지 및 입력값 정제**: 브라우저 `User-Agent` 헤더와 요청 간 0.4초 지연을 적용하고, App Store 앱 ID 입력 시 `id` 문자열이 포함되어도 숫자만 자동 추출하도록 전처리했습니다.
+
+### Fixed
+- **일자별 감성 추이 차트(`trend_chart`) 미출력 버그 수정**: 문자열 날짜 컬럼에 시계열 타입(`:T`)이 지정되어 발생하던 타임스탬프 변환 오류를 순서형 축(`:O`) 및 명시적 문자열 캐스팅으로 교정했습니다.
+- **iTunes API 호스트 경로 오류 수정**: 검색 및 리뷰 RSS 호출 시 도메인 결합 오류를 수정하여 iOS 데이터 수집을 정상화했습니다.
+
+## - Initial Release
+- Android 및 iOS 스토어 앱 검색 및 최신순 리뷰 수집 기능 구현
+- 정규식 기반 이슈 카테고리 태깅, 긍부정 판별, 별점 불일치 의심 탐지 및 CSV, JSON 다운로드 기능 제공
