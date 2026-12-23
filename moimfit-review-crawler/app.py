@@ -22,75 +22,136 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .stApp {
-        background-color: #F8F9FA;
+    /* OS별 기본 한글 폰트 스택 및 전체 배경 */
+    html, body, [class*="css"], .stApp {
+        font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", -apple-system, BlinkMacSystemFont, sans-serif !important;
+        background-color: #F8FAFC;
+        color: #0F172A;
     }
-    .m3-header-card {
+    /* 상단 헤더 카드 (소프트 라운딩 + 쿨그레이 보더) */
+    .ts-header-card {
         background-color: #FFFFFF;
-        border: 1px solid #E0E3E7;
+        border: 1px solid #E2E8F0;
         border-radius: 16px;
         padding: 24px 28px;
         margin-bottom: 24px;
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
     }
-    .m3-chip-row {
+    .ts-chip-row {
         display: flex;
         gap: 8px;
         flex-wrap: wrap;
         margin-bottom: 12px;
     }
-    .m3-chip {
-        background-color: #E8F0FE;
-        color: #1967D2;
+    .ts-chip {
+        background-color: #EFF6FF;
+        color: #2563EB;
+        border: 1px solid #DBEAFE;
         font-size: 12px;
         font-weight: 600;
         padding: 4px 12px;
-        border-radius: 8px;
+        border-radius: 999px;
         letter-spacing: -0.2px;
     }
-    .m3-title {
-        color: #202124;
+    .ts-title {
+        color: #0F172A;
         font-size: 26px;
         font-weight: 700;
         margin: 0 0 8px 0;
         letter-spacing: -0.5px;
     }
-    .m3-subtitle {
-        color: #5F6368;
+    .ts-subtitle {
+        color: #64748B;
         font-size: 14px;
         line-height: 1.5;
         margin: 0;
     }
-    div[data-testid="stMetric"] {
+    /* 고도화된 4단 KPI 카드 스타일 */
+    .kpi-card {
         background-color: #FFFFFF;
-        border: 1px solid #E0E3E7;
-        border-radius: 12px;
-        padding: 16px 20px;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+        border: 1px solid #E2E8F0;
+        border-radius: 14px;
+        padding: 18px 20px;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     }
+    .kpi-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+    .kpi-label {
+        color: #64748B;
+        font-size: 13px;
+        font-weight: 600;
+    }
+    .kpi-badge {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 8px;
+        border-radius: 999px;
+    }
+    .badge-blue { background-color: #EFF6FF; color: #2563EB; }
+    .badge-mint { background-color: #ECFDF5; color: #059669; }
+    .badge-coral { background-color: #FEF2F2; color: #DC2626; }
+    .badge-slate { background-color: #F1F5F9; color: #475569; }
+    .kpi-value {
+        color: #0F172A;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: -0.5px;
+        margin-bottom: 6px;
+    }
+    .kpi-desc {
+        color: #64748B;
+        font-size: 12px;
+    }
+    /* 빈 상태(Empty State) 안내 카드 */
+    .empty-card {
+        background-color: #FFFFFF;
+        border: 1px dashed #CBD5E1;
+        border-radius: 16px;
+        padding: 56px 24px;
+        text-align: center;
+        margin-top: 12px;
+    }
+    .empty-title {
+        color: #0F172A;
+        font-size: 18px;
+        font-weight: 700;
+        margin-bottom: 8px;
+    }
+    .empty-desc {
+        color: #64748B;
+        font-size: 14px;
+        line-height: 1.6;
+        margin: 0;
+    }
+    /* 버튼 트러스트 블루 및 라운딩 통일 */
     button[kind="primary"] {
-        background-color: #1A73E8 !important;
-        border-color: #1A73E8 !important;
-        border-radius: 20px !important;
+        background-color: #2563EB !important;
+        border-color: #2563EB !important;
+        border-radius: 12px !important;
         font-weight: 600 !important;
     }
     button[kind="primary"]:hover {
-        background-color: #1557B0 !important;
-        border-color: #1557B0 !important;
+        background-color: #1D4ED8 !important;
+        border-color: #1D4ED8 !important;
     }
     button[kind="secondary"] {
-        border-radius: 20px !important;
+        border-radius: 12px !important;
+        border-color: #E2E8F0 !important;
     }
     </style>
 
-    <div class="m3-header-card">
-        <div class="m3-chip-row">
-            <span class="m3-chip">Android + iOS</span>
-            <span class="m3-chip">최신순 + 정확도순 교차 소팅</span>
-            <span class="m3-chip">KR 스토어 전용</span>
+    <div class="ts-header-card">
+        <div class="ts-chip-row">
+            <span class="ts-chip">Android + iOS</span>
+            <span class="ts-chip">최신순 + 정확도순 교차 소팅</span>
+            <span class="ts-chip">KR 스토어 전용</span>
         </div>
-        <h1 class="m3-title">안드로이드, iOS 스토어 리뷰 크롤러</h1>
-        <p class="m3-subtitle">
+        <h1 class="ts-title">안드로이드, iOS 스토어 리뷰 크롤러</h1>
+        <p class="ts-subtitle">
             최신순과 정확도순 소팅을 결합해 국내 양대 OS 스토어의 사용자 리뷰를 누락 없이 수집하고,
             감성 분류와 이슈 카테고리 태깅을 거쳐 시각화 리포트 및 CSV, JSON으로 내보냅니다.
         </p>
@@ -519,11 +580,77 @@ if "result_df" in st.session_state:
         st.warning("설정한 시작일 이후에 수집된 리뷰가 없습니다. 시작일을 더 과거로 조정해 보세요.")
     else:
         # 요약 지표 카드
+        # c1, c2, c3, c4 = st.columns(4)
+        # c1.metric("총 수집 리뷰", f"{len(df):,}건")
+        # c2.metric("긍정 비율 (4~5점)", f"{(df['긍정부정'] == '긍정').mean() * 100:.1f}%")
+        # c3.metric("부정 비율 (1~2점)", f"{(df['긍정부정'] == '부정').mean() * 100:.1f}%")
+        # c4.metric("별점 불일치 의심", f"{df['별점불일치_의심'].sum():,}건")
+
+        # 고도화된 4단 KPI 카드
+        total_cnt = len(df)
+        pos_ratio = (df["긍정부정"] == "긍정").mean() * 100
+        neg_ratio = (df["긍정부정"] == "부정").mean() * 100
+        mismatch_cnt = int(df["별점불일치_의심"].sum())
+
         c1, c2, c3, c4 = st.columns(4)
-        c1.metric("총 수집 리뷰", f"{len(df):,}건")
-        c2.metric("긍정 비율 (4~5점)", f"{(df['긍정부정'] == '긍정').mean() * 100:.1f}%")
-        c3.metric("부정 비율 (1~2점)", f"{(df['긍정부정'] == '부정').mean() * 100:.1f}%")
-        c4.metric("별점 불일치 의심", f"{df['별점불일치_의심'].sum():,}건")
+        with c1:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-top">
+                        <span class="kpi-label">총 수집 리뷰</span>
+                        <span class="kpi-badge badge-blue">중복 제거됨</span>
+                    </div>
+                    <div class="kpi-value">{total_cnt:,}건</div>
+                    <div class="kpi-desc">설정 기간 내 유효 리뷰 합계</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with c2:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-top">
+                        <span class="kpi-label">긍정 비율 (4~5점)</span>
+                        <span class="kpi-badge badge-mint">만족 지표</span>
+                    </div>
+                    <div class="kpi-value">{pos_ratio:.1f}%</div>
+                    <div class="kpi-desc">전체 수집 모수 대비 긍정 비중</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with c3:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-top">
+                        <span class="kpi-label">부정 비율 (1~2점)</span>
+                        <span class="kpi-badge badge-coral">개선 필요</span>
+                    </div>
+                    <div class="kpi-value">{neg_ratio:.1f}%</div>
+                    <div class="kpi-desc">전체 수집 모수 대비 부정 비중</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+        with c4:
+            st.markdown(
+                f"""
+                <div class="kpi-card">
+                    <div class="kpi-top">
+                        <span class="kpi-label">별점 불일치 의심</span>
+                        <span class="kpi-badge badge-slate">텍스트 탐지</span>
+                    </div>
+                    <div class="kpi-value">{mismatch_cnt:,}건</div>
+                    <div class="kpi-desc">고평점(4~5점) 내 불만 키워드 포함</div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        st.markdown("<div style='height: 16px;'></div>", unsafe_allow_html=True)
 
         # 다운로드 버튼
         dl1, dl2 = st.columns(2)
@@ -557,7 +684,7 @@ if "result_df" in st.session_state:
         )
         sentiment_colors = alt.Scale(
             domain=["긍정", "중립", "부정"],
-            range=["#34A853", "#FBBC04", "#EA4335"],
+            range=["#34D399", "#FBBF24", "#F87171"],
         )
         trend_chart = (
             alt.Chart(daily_df)
@@ -586,7 +713,7 @@ if "result_df" in st.session_state:
             )
             os_colors = alt.Scale(
                 domain=["Android", "iOS"],
-                range=["#1A73E8", "#5F6368"],
+                range=["#2563EB", "#94A3B8"],
             )
             rating_chart = (
                 alt.Chart(rating_df)
@@ -614,7 +741,7 @@ if "result_df" in st.session_state:
             cat_series.columns = ["카테고리", "건수"]
             cat_chart = (
                 alt.Chart(cat_series)
-                .mark_bar(color="#1A73E8", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                .mark_bar(color="#2563EB", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
                 .encode(
                     x=alt.X("건수:Q", title="언급 건수"),
                     y=alt.Y("카테고리:N", sort="-x", title=""),
@@ -657,7 +784,7 @@ if "result_df" in st.session_state:
                 kw_df = pd.DataFrame(top_keywords, columns=["키워드", "빈도"])
                 kw_chart = (
                     alt.Chart(kw_df)
-                    .mark_bar(color="#EA4335", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .mark_bar(color="#F87171", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
                     .encode(
                         x=alt.X("빈도:Q", title="언급 횟수"),
                         y=alt.Y("키워드:N", sort="-x", title=""),
@@ -693,3 +820,16 @@ if "result_df" in st.session_state:
                 "원문": st.column_config.TextColumn("리뷰 원문", width="large"),
             },
         )
+else:
+    st.markdown(
+        """
+        <div class="empty-card">
+            <div class="empty-title">아직 수집된 리뷰 데이터가 없습니다</div>
+            <p class="empty-desc">
+                좌측 사이드바에서 분석할 앱 이름을 검색하거나 패키지명과 앱 ID를 입력한 뒤<br>
+                하단의 <b>리뷰 크롤링 시작</b> 버튼을 눌러 대시보드를 생성하세요.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
