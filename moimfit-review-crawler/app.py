@@ -304,7 +304,7 @@ with st.sidebar:
     with st.expander("카테고리 키워드 규칙 (수정 가능)"):
         default_cats = json.dumps(
             {
-                "오류_성능": "오류|에러|버그|튕|멈[추춰췄]|먹통|렉|느려|발열|강제 ?종료",
+                "오류_성능": "오류|에러|버그|튕김|멈춤|먹통|렉|느려|발열|강제종료",
                 "UI_사용성": "UI|UX|화면|버튼|글씨|아이콘|터치|복잡|불편|직관|가독",
                 "업데이트_개편": "업데이트|업뎃|개편|롤백|원복|원래대로|이전 ?버전|바뀌",
                 "광고_알림": "광고|팝업|알림|알람",
@@ -395,7 +395,8 @@ if "result_df" in st.session_state:
             alt.Chart(daily_df)
             .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
             .encode(
-                x=alt.X("날짜:T", title="작성일", axis=alt.Axis(format="%m-%d")),
+                # x=alt.X("날짜:T", title="작성일", axis=alt.Axis(format="%m-%d")),
+                x=alt.X("날짜:O", title="작성일", axis=alt.Axis(labelAngle=-45)),
                 y=alt.Y("리뷰수:Q", title="리뷰 건수"),
                 color=alt.Color("긍정부정:N", scale=sentiment_colors, title="감성"),
                 tooltip=["날짜:T", "긍정부정:N", "리뷰수:Q"],
