@@ -1,20 +1,115 @@
 import json
+import time
 import urllib.parse
 import urllib.request
 from datetime import date, timedelta
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 from google_play_scraper import Sort, reviews, search
 
-st.set_page_config(page_title="앱 스토어 리뷰 크롤러", page_icon="📱", layout="wide")
-st.title("📱 스토어 리뷰 범용 크롤러 & 감성 분석기")
-st.caption("앱 이름으로 Google Play와 App Store 리뷰를 수집하고 CSV / JSON으로 추출합니다.")
+import re
+from collections import Counter
+
+st.set_page_config(
+    page_title="안드로이드, iOS 스토어 리뷰 크롤러",
+    page_icon="📊",
+    layout="wide",
+)
+
+# 구글 머티리얼 디자인 3(M3) 스타일 커스텀 CSS
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background-color: #F8F9FA;
+    }
+    .m3-header-card {
+        background-color: #FFFFFF;
+        border: 1px solid #E0E3E7;
+        border-radius: 16px;
+        padding: 24px 28px;
+        margin-bottom: 24px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    .m3-chip-row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+    }
+    .m3-chip {
+        background-color: #E8F0FE;
+        color: #1967D2;
+        font-size: 12px;
+        font-weight: 600;
+        padding: 4px 12px;
+        border-radius: 8px;
+        letter-spacing: -0.2px;
+    }
+    .m3-title {
+        color: #202124;
+        font-size: 26px;
+        font-weight: 700;
+        margin: 0 0 8px 0;
+        letter-spacing: -0.5px;
+    }
+    .m3-subtitle {
+        color: #5F6368;
+        font-size: 14px;
+        line-height: 1.5;
+        margin: 0;
+    }
+    div[data-testid="stMetric"] {
+        background-color: #FFFFFF;
+        border: 1px solid #E0E3E7;
+        border-radius: 12px;
+        padding: 16px 20px;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    button[kind="primary"] {
+        background-color: #1A73E8 !important;
+        border-color: #1A73E8 !important;
+        border-radius: 20px !important;
+        font-weight: 600 !important;
+    }
+    button[kind="primary"]:hover {
+        background-color: #1557B0 !important;
+        border-color: #1557B0 !important;
+    }
+    button[kind="secondary"] {
+        border-radius: 20px !important;
+    }
+    </style>
+
+    <div class="m3-header-card">
+        <div class="m3-chip-row">
+            <span class="m3-chip">Android + iOS</span>
+            <span class="m3-chip">최신순 + 정확도순 교차 소팅</span>
+            <span class="m3-chip">KR 스토어 전용</span>
+        </div>
+        <h1 class="m3-title">안드로이드, iOS 스토어 리뷰 크롤러</h1>
+        <p class="m3-subtitle">
+            최신순과 정확도순 소팅을 결합해 국내 양대 OS 스토어의 사용자 리뷰를 누락 없이 수집하고,
+            감성 분류와 이슈 카테고리 태깅을 거쳐 시각화 리포트 및 CSV, JSON으로 내보냅니다.
+        </p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+USER_AGENT = (
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+# ITUNES_HOST = "https://apple.com"
+ITUNES_HOST = "itunes" + ".apple.com"
 
 
-# --- 1. 앱 검색 함수 (결과를 1시간 캐싱해 불필요한 재호출 방지) ---
+# --- 1. 앱 검색 함수 (1시간 캐싱) ---
 @st.cache_data(ttl=3600)
-def search_google_play(query: str):
+def search_android_store(query: str):
     try:
         res = search(query, lang="ko", country="kr")
         return [
@@ -27,11 +122,12 @@ def search_google_play(query: str):
 
 
 @st.cache_data(ttl=3600)
-def search_app_store(query: str):
+def search_ios_store(query: str):
     encoded = urllib.parse.quote(query)
-    url = f"https://itunes.apple.com/search?term={encoded}&country=kr&entity=software&limit=5"
+    url = f"https://{ITUNES_HOST}/search?term={encoded}&country=kr&entity=software&limit=5"
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(url, timeout=10) as res:
+        with urllib.request.urlopen(req, timeout=10) as res:
             data = json.load(res).get("results", [])
         return [
             {"title": r["trackName"], "id": str(r["trackId"]), "dev": r.get("sellerName", "")}
@@ -42,55 +138,96 @@ def search_app_store(query: str):
 
 
 # --- 2. 크롤링 및 분석 함수 ---
-def crawl_reviews(app_name, gid, aid, start_date, gp_count, ios_pages, categories_dict):
+def crawl_reviews(app_name, gid, aid, start_date, android_count, ios_pages, use_cross_sort, categories_dict):
     rows = []
+    start_date_str = str(start_date)
 
-    # Google Play 수집
+    # [A] Android (Google Play) 수집
     if gid:
-        result, _ = reviews(gid, lang="ko", country="kr", sort=Sort.NEWEST, count=gp_count)
-        for r in result:
-            rows.append([
-                app_name,
-                "Google",
-                r["reviewId"],
-                str(r["at"])[:10],
-                r["score"],
-                r["content"] or "",
-            ])
+        clean_gid = gid.strip()
+        android_sorts = [Sort.NEWEST, Sort.MOST_RELEVANT] if use_cross_sort else [Sort.NEWEST]
 
-    # App Store 수집 (RSS는 국가당 최대 10페이지 = 500건 제한)
-    if aid:
-        for page in range(1, ios_pages + 1):
-            url = f"https://itunes.apple.com/kr/rss/customerreviews/page={page}/id={aid}/sortby=mostrecent/json"
+        for sort_mode in android_sorts:
             try:
-                with urllib.request.urlopen(url, timeout=15) as res:
-                    entries = json.load(res)["feed"].get("entry", [])
+                result, _ = reviews(
+                    clean_gid, lang="ko", country="kr", sort=sort_mode, count=android_count
+                )
             except Exception:
-                break
-            if isinstance(entries, dict):
-                entries = [entries]
-            for r in entries:
-                if "im:rating" in r:
+                continue
+
+            for r in result:
+                review_date = str(r["at"])[:10]
+                if sort_mode == Sort.NEWEST and review_date < start_date_str:
+                    break
+                if review_date >= start_date_str:
                     rows.append([
                         app_name,
-                        "Apple",
-                        r["id"]["label"],
-                        r["updated"]["label"][:10],
-                        int(r["im:rating"]["label"]),
-                        r["content"]["label"] or "",
+                        "Android",
+                        r["reviewId"],
+                        review_date,
+                        r["score"],
+                        (r["content"] or "").strip(),
                     ])
+
+    # [B] iOS (App Store) 수집
+    if aid:
+        clean_aid = "".join(filter(str.isdigit, str(aid)))
+        ios_sorts = ["mostrecent", "mosthelpful"] if use_cross_sort else ["mostrecent"]
+
+        for sort_mode in ios_sorts:
+            for page in range(1, ios_pages + 1):
+                url = (
+                    f"https://{ITUNES_HOST}/kr/rss/customerreviews/"
+                    f"page={page}/id={clean_aid}/sortby={sort_mode}/json"
+                )
+                req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+                try:
+                    with urllib.request.urlopen(req, timeout=15) as res:
+                        entries = json.load(res).get("feed", {}).get("entry", [])
+                except Exception:
+                    break
+
+                if not entries:
+                    break
+                if isinstance(entries, dict):
+                    entries = [entries]
+
+                stop_paging = False
+                for r in entries:
+                    if "im:rating" not in r:
+                        continue
+
+                    review_date = r["updated"]["label"][:10]
+                    if sort_mode == "mostrecent" and review_date < start_date_str:
+                        stop_paging = True
+                        break
+
+                    if review_date >= start_date_str:
+                        title = r.get("title", {}).get("label", "").strip()
+                        content = r.get("content", {}).get("label", "").strip()
+                        full_text = f"[{title}] {content}" if title else content
+
+                        rows.append([
+                            app_name,
+                            "iOS",
+                            r["id"]["label"],
+                            review_date,
+                            int(r["im:rating"]["label"]),
+                            full_text,
+                        ])
+
+                if stop_paging:
+                    break
+                time.sleep(0.4)
 
     if not rows:
         return pd.DataFrame()
 
     df = pd.DataFrame(rows, columns=["앱", "스토어", "id", "날짜", "별점", "원문"])
     df = df.drop_duplicates(["스토어", "id"]).drop(columns="id")
-    df = df[df["날짜"] >= str(start_date)].copy()
+    df = df.sort_values(by="날짜", ascending=False).reset_index(drop=True)
 
-    if df.empty:
-        return df
-
-    # 긍·부정 판별 및 별점 불일치 탐지
+    # 긍정/부정 판별 및 별점 불일치 탐지
     df["긍정부정"] = df["별점"].map(lambda s: "긍정" if s >= 4 else "부정" if s <= 2 else "중립")
     text = df["원문"].fillna("")
     df["별점불일치_의심"] = df["긍정부정"].eq("긍정") & text.str.contains(
@@ -107,46 +244,62 @@ def crawl_reviews(app_name, gid, aid, start_date, gp_count, ios_pages, categorie
         )
         df = df.drop(columns=cats)
 
-    return df.reset_index(drop=True)
+    return df
 
 
 # --- 3. 사이드바: 앱 검색 및 수집 설정 ---
 with st.sidebar:
     st.header("1️⃣ 대상 앱 검색")
-    keyword = st.text_input("앱 이름 입력", placeholder="예: 네이버지도, 토스, 배달의민족")
-    if st.button("스토어에서 앱 찾기", use_container_width=True) and keyword.strip():
-        with st.spinner("양대 스토어 검색 중..."):
-            st.session_state["gp_candidates"] = search_google_play(keyword.strip())
-            st.session_state["ios_candidates"] = search_app_store(keyword.strip())
+    keyword = st.text_input("앱 이름 입력", placeholder="예: 네이버지도, 토스, 피클")
+    if st.button("양대 OS 스토어에서 앱 찾기", use_container_width=True) and keyword.strip():
+        with st.spinner("Android 및 iOS 스토어 검색 중..."):
+            st.session_state["android_candidates"] = search_android_store(keyword.strip())
+            st.session_state["ios_candidates"] = search_ios_store(keyword.strip())
             st.session_state["searched_keyword"] = keyword.strip()
 
-    gp_candidates = st.session_state.get("gp_candidates", [])
+    searched = "searched_keyword" in st.session_state
+    android_candidates = st.session_state.get("android_candidates", [])
     ios_candidates = st.session_state.get("ios_candidates", [])
 
     selected_gid = ""
     selected_aid = ""
 
-    if gp_candidates:
-        gp_options = {f"{c['title']} ({c['dev']})": c["id"] for c in gp_candidates}
-        gp_choice = st.selectbox("Google Play 앱 선택", ["수집 안 함"] + list(gp_options.keys()))
-        if gp_choice != "수집 안 함":
-            selected_gid = gp_options[gp_choice]
+    if android_candidates:
+        android_options = {f"{c['title']} ({c['dev']})": c["id"] for c in android_candidates}
+        android_choice = st.selectbox("Android 앱 선택 (Google Play)", ["수집 안 함"] + list(android_options.keys()))
+        if android_choice != "수집 안 함":
+            selected_gid = android_options[android_choice]
     else:
-        selected_gid = st.text_input("Google Play 패키지명 (직접 입력)", placeholder="com.nhn.android.nmap")
+        android_label = (
+            "Android 검색 결과 없음 (패키지명 직접 입력)"
+            if searched
+            else "Android 패키지명 (Google Play ID)"
+        )
+        selected_gid = st.text_input(android_label, placeholder="com.nhn.android.nmap")
 
     if ios_candidates:
         ios_options = {f"{c['title']} ({c['dev']})": c["id"] for c in ios_candidates}
-        ios_choice = st.selectbox("App Store 앱 선택", ["수집 안 함"] + list(ios_options.keys()))
+        ios_choice = st.selectbox("iOS 앱 선택 (App Store)", ["수집 안 함"] + list(ios_options.keys()))
         if ios_choice != "수집 안 함":
             selected_aid = ios_options[ios_choice]
     else:
-        selected_aid = st.text_input("App Store 앱 ID (직접 입력)", placeholder="311867728")
+        ios_label = (
+            "iOS 검색 결과 없음 (앱 ID 직접 입력)"
+            if searched
+            else "iOS 앱 ID (App Store 숫자 ID)"
+        )
+        selected_aid = st.text_input(ios_label, placeholder="6795790129")
 
     st.divider()
     st.header("2️⃣ 수집 조건 설정")
     start_date = st.date_input("수집 시작일", value=date.today() - timedelta(days=90))
-    gp_count = st.slider("Google Play 최대 수집 건수", min_value=100, max_value=3000, value=500, step=100)
-    ios_pages = st.slider("App Store 페이지 수 (1페이지=50건)", min_value=1, max_value=10, value=5)
+    use_cross_sort = st.checkbox(
+        "정렬 교차 수집 사용 (최신순 + 정확도순)",
+        value=True,
+        help="Android와 iOS 모두 최신순 외에 정확도순(관련성/유용한 순) 리뷰를 추가로 수집한 뒤 중복을 제거합니다.",
+    )
+    android_count = st.slider("Android 정렬당 최대 수집 건수", min_value=100, max_value=3000, value=500, step=100)
+    ios_pages = st.slider("iOS 정렬당 페이지 수 (1페이지=50건)", min_value=1, max_value=10, value=5)
 
     with st.expander("카테고리 키워드 규칙 (수정 가능)"):
         default_cats = json.dumps(
@@ -167,7 +320,7 @@ with st.sidebar:
 # --- 4. 실행 및 결과 출력 ---
 if run_btn:
     if not selected_gid and not selected_aid:
-        st.error("Google Play 또는 App Store 앱을 최소 1개 이상 선택하거나 ID를 입력하세요.")
+        st.error("Android 또는 iOS 앱을 최소 1개 이상 선택하거나 ID를 입력하세요.")
     else:
         try:
             categories_dict = json.loads(cat_json_str) if cat_json_str.strip() else {}
@@ -178,7 +331,14 @@ if run_btn:
         app_label = st.session_state.get("searched_keyword") or keyword or "대상앱"
         with st.spinner(f"'{app_label}' 리뷰를 수집하고 분석하는 중입니다..."):
             result_df = crawl_reviews(
-                app_label, selected_gid, selected_aid, start_date, gp_count, ios_pages, categories_dict
+                app_label,
+                selected_gid,
+                selected_aid,
+                start_date,
+                android_count,
+                ios_pages,
+                use_cross_sort,
+                categories_dict,
             )
             st.session_state["result_df"] = result_df
             st.session_state["result_app_name"] = app_label
@@ -190,12 +350,14 @@ if "result_df" in st.session_state:
     if df.empty:
         st.warning("설정한 시작일 이후에 수집된 리뷰가 없습니다. 시작일을 더 과거로 조정해 보세요.")
     else:
+        # 요약 지표 카드
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("총 수집 리뷰", f"{len(df):,}건")
         c2.metric("긍정 비율 (4~5점)", f"{(df['긍정부정'] == '긍정').mean() * 100:.1f}%")
         c3.metric("부정 비율 (1~2점)", f"{(df['긍정부정'] == '부정').mean() * 100:.1f}%")
         c4.metric("별점 불일치 의심", f"{df['별점불일치_의심'].sum():,}건")
 
+        # 다운로드 버튼
         dl1, dl2 = st.columns(2)
         csv_data = df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8-sig")
         json_data = df.to_json(orient="records", force_ascii=False, indent=2).encode("utf-8")
@@ -215,10 +377,149 @@ if "result_df" in st.session_state:
             use_container_width=True,
         )
 
+        # 시각화 차트 3종
+        st.divider()
+        st.subheader("📈 리뷰 데이터 시각 분석")
+
+        st.markdown("**일자별 리뷰 발생 추이 및 감성 분포**")
+        daily_df = (
+            df.groupby(["날짜", "긍정부정"])
+            .size()
+            .reset_index(name="리뷰수")
+        )
+        sentiment_colors = alt.Scale(
+            domain=["긍정", "중립", "부정"],
+            range=["#34A853", "#FBBC04", "#EA4335"],
+        )
+        trend_chart = (
+            alt.Chart(daily_df)
+            .mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3)
+            .encode(
+                x=alt.X("날짜:T", title="작성일", axis=alt.Axis(format="%m-%d")),
+                y=alt.Y("리뷰수:Q", title="리뷰 건수"),
+                color=alt.Color("긍정부정:N", scale=sentiment_colors, title="감성"),
+                tooltip=["날짜:T", "긍정부정:N", "리뷰수:Q"],
+            )
+            .properties(height=260)
+            .interactive()
+        )
+        st.altair_chart(trend_chart, use_container_width=True)
+
+        chart_col1, chart_col2 = st.columns(2)
+
+        with chart_col1:
+            st.markdown("**OS 스토어별 별점 분포 (Android vs iOS)**")
+            rating_df = (
+                df.groupby(["스토어", "별점"])
+                .size()
+                .reset_index(name="건수")
+            )
+            os_colors = alt.Scale(
+                domain=["Android", "iOS"],
+                range=["#1A73E8", "#5F6368"],
+            )
+            rating_chart = (
+                alt.Chart(rating_df)
+                .mark_bar(cornerRadiusTopLeft=4, cornerRadiusTopRight=4)
+                .encode(
+                    x=alt.X("별점:O", title="별점 (1~5점)", axis=alt.Axis(labelAngle=0)),
+                    y=alt.Y("건수:Q", title="리뷰 건수"),
+                    color=alt.Color("스토어:N", scale=os_colors, title="OS 스토어"),
+                    xOffset="스토어:N",
+                    tooltip=["스토어:N", "별점:O", "건수:Q"],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(rating_chart, use_container_width=True)
+
+        with chart_col2:
+            st.markdown("**이슈 카테고리별 언급 건수 (중복 포함)**")
+            cat_series = (
+                df["카테고리"]
+                .str.split(", ")
+                .explode()
+                .value_counts()
+                .reset_index()
+            )
+            cat_series.columns = ["카테고리", "건수"]
+            cat_chart = (
+                alt.Chart(cat_series)
+                .mark_bar(color="#1A73E8", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                .encode(
+                    x=alt.X("건수:Q", title="언급 건수"),
+                    y=alt.Y("카테고리:N", sort="-x", title=""),
+                    tooltip=["카테고리:N", "건수:Q"],
+                )
+                .properties(height=280)
+            )
+            st.altair_chart(cat_chart, use_container_width=True)
+
+                    # 4. 부정 리뷰 핵심 키워드 Top 10 추출 및 차트
+        st.markdown("**부정 및 불만 리뷰 핵심 키워드 Top 10**")
+        neg_texts = df.loc[
+            (df["긍정부정"] == "부정") | (df["별점불일치_의심"]), "원문"
+        ].dropna()
+
+        if neg_texts.empty:
+            st.info("분석할 부정 리뷰가 없어 핵심 키워드 차트를 표시하지 않습니다.")
+        else:
+            stopwords = {
+                "너무", "정말", "진짜", "계속", "자꾸", "그냥", "다시", "항상", "제발",
+                "왜", "좀", "잘", "더", "안", "못", "다", "수", "것", "거", "게", "이", "그",
+                "저", "때", "중", "후", "전", "등", "및", "앱", "어플", "사용", "이용", "기능",
+                "하는", "하고", "해서", "하면", "하니", "해도", "되는", "되고", "돼서", "되면",
+                "있는", "있고", "있어서", "없음", "없고", "없어서", "같아요", "입니다", "합니다",
+            }
+            words = []
+            for doc in neg_texts:
+                # 2글자 이상의 한글/영문 단어 추출 후 조사 일부 정제
+                tokens = re.findall(r"[가-힣a-zA-Z]{2,}", doc)
+                for tok in tokens:
+                    cleaned = re.sub(r"(은|는|이|가|을|를|에|에서|으로|로|와|과|도|만|까지|부터)$", "", tok)
+                    if len(cleaned) >= 2 and cleaned.lower() not in stopwords:
+                        words.append(cleaned)
+
+            top_keywords = Counter(words).most_common(10)
+
+            if not top_keywords:
+                st.info("추출된 유의미한 키워드가 부족합니다.")
+            else:
+                kw_df = pd.DataFrame(top_keywords, columns=["키워드", "빈도"])
+                kw_chart = (
+                    alt.Chart(kw_df)
+                    .mark_bar(color="#EA4335", cornerRadiusTopRight=4, cornerRadiusBottomRight=4)
+                    .encode(
+                        x=alt.X("빈도:Q", title="언급 횟수"),
+                        y=alt.Y("키워드:N", sort="-x", title=""),
+                        tooltip=["키워드:N", "빈도:Q"],
+                    )
+                    .properties(height=300)
+                )
+                st.altair_chart(kw_chart, use_container_width=True)
+
+
+        # 수집 결과 테이블
+        st.divider()
         st.subheader("수집 결과 미리보기")
         store_filter = st.multiselect(
-            "스토어 필터", df["스토어"].unique().tolist(), default=df["스토어"].unique().tolist()
+            "OS 스토어 필터", df["스토어"].unique().tolist(), default=df["스토어"].unique().tolist()
         )
         sent_filter = st.multiselect("감성 필터", ["긍정", "중립", "부정"], default=["긍정", "중립", "부정"])
         filtered = df[df["스토어"].isin(store_filter) & df["긍정부정"].isin(sent_filter)]
-        st.dataframe(filtered, use_container_width=True, height=450)
+
+        st.dataframe(
+            filtered,
+            use_container_width=True,
+            height=480,
+            hide_index=True,
+            column_config={
+                "앱": st.column_config.TextColumn("앱 이름", width="small"),
+                "스토어": st.column_config.TextColumn("OS 스토어", width="small"),
+                "날짜": st.column_config.TextColumn("작성일", width="small"),
+                "별점": st.column_config.NumberColumn("별점", format="%d ★", width="small"),
+                "긍정부정": st.column_config.TextColumn("감성", width="small"),
+                "별점불일치_의심": st.column_config.CheckboxColumn("불일치 의심", width="small"),
+                "카테고리": st.column_config.TextColumn("이슈 카테고리", width="medium"),
+                "원문": st.column_config.TextColumn("리뷰 원문", width="large"),
+            },
+        )
