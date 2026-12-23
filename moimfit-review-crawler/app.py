@@ -460,7 +460,7 @@ with st.sidebar:
         )
         confirm_short = st.checkbox("데이터 부족 가능성을 인지했으며 그래도 진행합니다", value=False)
 
-    start_date = st.date_input("수집 시작일", value=date.today() - timedelta(days=90))
+    # start_date = st.date_input("수집 시작일", value=date.today() - timedelta(days=90))
     use_cross_sort = st.checkbox(
         "정렬 교차 수집 사용 (최신순 + 정확도순)",
         value=True,
